@@ -28,3 +28,4 @@ skip-check:
   - CKV_AWS_88   # EC2 public IP: required, no NAT Gateway (same as CKV_AWS_130)
   - CKV_AWS_126  # EC2 detailed monitoring: costs extra, not needed for demo
   - CKV2_AWS_12  # VPC flow logs disabled (cost decision for demo, duplicate entry)
+  - CKV2_AWS_11  # VPC flow logging disabled (cost decision for demo)
