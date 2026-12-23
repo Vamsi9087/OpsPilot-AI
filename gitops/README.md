@@ -40,9 +40,8 @@ and Deployment events. Port-forward both lab Services and verify /healthz,
 then exercise checkout and verify telemetry and a test incident. Deployment
 health alone cannot verify loopback intake or queue delivery.
 
-Dispatch health at the merged main SHA after sync. Restrict an ephemeral
-opspilot-dev runner to the protected release workflow on main. Install gh,
-jq, mikefarah/yq v4 and kubectl. Configure DEV_API_SERVER and a trusted
+Dispatch health at the merged main SHA after sync. Follow START.md to
+configure the hosted runner's private SSM tunnel. Use a trusted
 READ_ONLY_KUBECONFIG with CA verification, Application and rollout reads
 plus GET on the opspilot-dashboard Service and Endpoints
 and service proxy GET for checkout and inventory. Review Actions summaries

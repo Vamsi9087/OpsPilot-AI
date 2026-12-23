@@ -28,30 +28,40 @@ jobs:
         env:
           UID_EXPECTED: ${{ vars.DEV_CLUSTER_UID }}
         run: |
-          test -n "$UID_EXPECTED" || { echo "::error::Set DEV_CLUSTER_UID and configure the protected runner. See gitops/START.md"; exit 1; }
+          test -n "$UID_EXPECTED" || { echo "::error::Set DEV_CLUSTER_UID and configure SSM. See gitops/START.md"; exit 1; }
   cluster:
     needs: validate
-    runs-on: [self-hosted, opspilot-setup]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
     environment: dev-setup
     timeout-minutes: 30
     env:
       ACCOUNT: ${{ vars.DEV_ACCOUNT }}
       UID_EXPECTED: ${{ vars.DEV_CLUSTER_UID }}
     steps:
-      - run: echo "KUBECONFIG=$RUNNER_TEMP/opspilot-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - name: Verify target and release
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ap-south-1
+          allowed-account-ids: ${{ vars.DEV_ACCOUNT }}
+          role-to-assume: arn:aws:iam::${{ vars.DEV_ACCOUNT }}:role/opspilot-dev-setup-tunnel
+          role-session-name: opspilot-setup-${{ github.run_id }}
+      - name: Open private K3s tunnel and verify cluster
+        run: bash gitops/tunnel.sh open
         env:
           CONFIG: ${{ secrets.SETUP_KUBECONFIG }}
+          INSTANCE: ${{ vars.DEV_INSTANCE_ID }}
+          ACCOUNT: ${{ vars.DEV_ACCOUNT }}
+          UID_EXPECTED: ${{ vars.DEV_CLUSTER_UID }}
+      - name: Verify target and release
+        env:
           GH_TOKEN: ${{ github.token }}
           HAS_REPO_TOKEN: ${{ secrets.ARGO_READ_TOKEN != '' }}
         run: |
-          umask 077
-          test -n "$CONFIG"
-          test "$HAS_REPO_TOKEN" = true
-          printf '%s' "$CONFIG" > "$KUBECONFIG"
-          unset CONFIG
+          if [[ "${{ inputs.mode }}" == deploy ]]; then test "$HAS_REPO_TOKEN" = true; fi
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           bash gitops/start.sh check
       - name: Prepare cluster and database
@@ -67,5 +77,5 @@ jobs:
         run: bash gitops/start.sh verify
       - if: always()
         run: |
-          unlink "$KUBECONFIG" || true
+          bash gitops/tunnel.sh close
           echo "OpsPilot ${{ inputs.mode }} at $GITHUB_SHA — ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
