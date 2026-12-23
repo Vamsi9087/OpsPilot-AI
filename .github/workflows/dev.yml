@@ -156,6 +156,9 @@ jobs:
     needs: publish
     environment: dev-promote
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -163,7 +166,7 @@ jobs:
         env:
           ACCOUNT: ${{ vars.DEV_ACCOUNT }}
           IMAGES: ${{ needs.publish.outputs.images }}
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
   report:
     if: always()
     needs: [test, security, images, publish, promote]
