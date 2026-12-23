@@ -63,7 +63,11 @@ jobs:
         run: |
           if [[ "${{ inputs.mode }}" == deploy ]]; then test "$HAS_REPO_TOKEN" = true; fi
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
-          bash gitops/start.sh check
+          if [[ "${{ inputs.mode }}" == deploy ]]; then
+            bash gitops/start.sh preflight
+          else
+            bash gitops/start.sh check
+          fi
       - name: Prepare cluster and database
         if: inputs.mode == 'deploy'
         run: bash gitops/start.sh prepare
