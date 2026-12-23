@@ -2,13 +2,18 @@ name: Reviewed dev infrastructure
 on:
   workflow_dispatch:
     inputs:
-      step: {type: choice, options: [plan, apply], required: true}
-      intent: {type: choice, options: [deploy, cleanup], required: true}
+      step: {type: choice, options: [plan, apply], required: true, description: "Plan previews changes. Apply changes AWS."}
+      intent: {type: choice, options: [deploy, cleanup], required: true, description: "Deploy or clean up (destroy) dev resources"}
       revision: {required: true, description: Reviewed full main SHA}
       target: {required: true, description: ACCOUNT/ap-south-1/BUCKET/opspilot/dev/terraform.tfstate}
       digest: {description: Reviewed private plan SHA256 required for apply}
+      confirm_apply:
+        type: boolean
+        default: false
+        description: "Apply only — I reviewed this exact plan and confirm the AWS changes"
 permissions:
   contents: read
+  actions: read
 concurrency: opspilot-dev-infra
 jobs:
   infrastructure:
@@ -23,6 +28,24 @@ jobs:
       BUCKET: ${{ vars.DEV_STATE_BUCKET }}
       TF_VAR_account_id: ${{ vars.DEV_ACCOUNT }}
     steps:
+      - name: Require confirmation and an independent environment review
+        if: inputs.step == 'apply'
+        env:
+          CONFIRMED: ${{ inputs.confirm_apply }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$CONFIRMED" != true || ! "$DIGEST" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Review the saved plan, enter its SHA256 and check the Apply confirmation box."
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e --arg actor "$GITHUB_ACTOR_ID" --arg env "dev-$INTENT" '
+              any(.[]; .state == "approved" and .user.type == "User" and
+                .user.id != null and (.user.id | tostring) != $actor and
+                any(.environments[]; .name == $env))' >/dev/null || {
+              echo "::error::No independent GitHub environment approval found for this run. AWS changes blocked."
+              exit 1
+            }
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - uses: hashicorp/setup-terraform@v3
@@ -60,7 +83,21 @@ jobs:
             terraform plan -input=false "${flags[@]}" -out=dev.tfplan >/dev/null
             DIGEST=$(sha256sum dev.tfplan | cut -d' ' -f1)
             aws s3api put-object "${bucket[@]}" --key "$prefix/$DIGEST" --body dev.tfplan --if-none-match '*' >/dev/null
-            echo "$TARGET $prefix/$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+            {
+              echo "## Preview only — no AWS changes applied"
+              echo "### $INTENT · ap-south-1"
+              terraform show -json dev.tfplan | jq -r '
+                [.resource_changes[]? | .change.actions] |
+                "| Create | Update | Replace | Delete |",
+                "|---:|---:|---:|---:|",
+                ([(map(select(. == ["create"]))|length),
+                  (map(select(. == ["update"]))|length),
+                  (map(select(index("create") and index("delete")))|length),
+                  (map(select(. == ["delete"]))|length)] | "| " + join(" | ") + " |")'
+              printf '\n~~~text\nRevision: %s\nTarget: %s\nSHA256: %s\nPlan: %s/%s\n~~~\n\n' "$GITHUB_SHA" "$TARGET" "$DIGEST" "$prefix" "$DIGEST"
+              echo "Review the private plan first. [Open Run workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/infra.yml) and select apply with the same intent, revision, target and SHA256."
+              echo "The confirmation checkbox cannot replace independent environment approval."
+            } >> "$GITHUB_STEP_SUMMARY"
           else
             [[ "$STEP" == apply && "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
             aws s3api get-object "${bucket[@]}" --key "$prefix/$DIGEST" dev.tfplan >/dev/null
