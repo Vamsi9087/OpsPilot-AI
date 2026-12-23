@@ -17,6 +17,18 @@ variables {
 run "offline" {
   command = plan
   assert {
+    condition = (
+      jsondecode(aws_ssm_document.k3s.content).properties.portNumber == "6443" &&
+      jsondecode(aws_ssm_document.k3s.content).sessionType == "Port" &&
+      jsondecode(aws_ssm_document.k3s.content).parameters.portNumber.allowedPattern == "^6443$" &&
+      length(aws_iam_role.tunnel) == 2 &&
+      alltrue([for env, role in aws_iam_role.tunnel :
+        jsondecode(role.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:example/dev:environment:${env}"
+      ])
+    )
+    error_message = "Keep SSM limited to K3s and trust only the matching GitHub environment."
+  }
+  assert {
     condition     = aws_instance.node.ebs_optimized && aws_default_security_group.dev.tags.Name == "opspilot-dev-unused"
     error_message = "Check EBS optimization and default group ownership."
   }

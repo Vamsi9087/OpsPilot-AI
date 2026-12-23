@@ -23,23 +23,32 @@ jobs:
   health:
     if: inputs.operation == 'health' && github.ref == 'refs/heads/main' && inputs.revision == github.sha
     environment: dev-health
-    runs-on: [self-hosted, opspilot-dev]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - shell: bash
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ap-south-1
+          allowed-account-ids: ${{ vars.DEV_ACCOUNT }}
+          role-to-assume: arn:aws:iam::${{ vars.DEV_ACCOUNT }}:role/opspilot-dev-health-tunnel
+          role-session-name: opspilot-health-${{ github.run_id }}
+      - name: Open private K3s tunnel and verify cluster
+        run: bash gitops/tunnel.sh open
         env:
           CONFIG: ${{ secrets.READ_ONLY_KUBECONFIG }}
-          SERVER: ${{ vars.DEV_API_SERVER }}
+          INSTANCE: ${{ vars.DEV_INSTANCE_ID }}
+          ACCOUNT: ${{ vars.DEV_ACCOUNT }}
+          UID_EXPECTED: ${{ vars.DEV_CLUSTER_UID }}
+      - shell: bash
+        env:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
-          export KUBECONFIG=$(mktemp)
-          trap 'unlink "$KUBECONFIG"' EXIT
-          printf '%s' "$CONFIG" > "$KUBECONFIG"
-          [[ "$SERVER" == https://* && -n "$CONFIG" ]]
-          test "$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')" = "$SERVER"
           app=$(kubectl -n argocd get application opspilot-dev -o json)
           yq ea -o=json 'select(.kind == "Application") | explode(.) | .spec.sources' gitops/argo.yaml |
             jq -es --argjson app "$app" 'length == 1 and .[0] == $app.spec.sources and
@@ -57,5 +66,7 @@ jobs:
           for probe in inventory/healthz checkout/healthz checkout/checkout; do
             kubectl --request-timeout=10s get --raw "/api/v1/namespaces/opspilot-dev/services/${probe%/*}/proxy/${probe#*/}" >/dev/null
           done
+      - if: always()
+        run: bash gitops/tunnel.sh close
       - if: always()
         run: echo "Dev health $GITHUB_SHA ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"

@@ -9,23 +9,30 @@ The dashboard stays private. A green run does not test login or incident deliver
 
 ## One-time access
 
-1. Use the existing reviewed infrastructure workflow for the dedicated Mumbai
+1. Protect dev-setup and dev-health before applying either role. Restrict
+   both environments to main with independent approval. The AWS trust checks
+   the environment, so branch restrictions must be enforced in GitHub.
+   Use the existing reviewed infrastructure workflow for the dedicated Mumbai
    K3s host. Keep its private API off the public internet. Configure renewable
    ECR pull credentials on K3s (kubelet ECR credential provider and node role).
    A successful AWS CLI query alone does not test kubelet access.
-2. In Settings → Environments create dev-setup. Restrict deployments to main,
-   require independent review and prevent self-review. Protect workflow changes.
+   Review the Terraform plan for one Session document, two tunnel roles and
+   their inline policies. Stop if it replaces the node or changes the disk.
+   Apply only the reviewed plan. The existing SSM agent must be online.
+2. In Settings → Environments → dev-setup prevent self-review. Protect workflow changes.
    Set SETUP_KUBECONFIG to a trusted, self-contained TLS-verified dev kubeconfig
    with installation rights for Argo CD, Kyverno and the app. This is privileged
    access. Keep it out of repository secrets and logs. Set ARGO_READ_TOKEN to a
    fine-grained GitHub token with Contents read only for this repository.
    Argo stores this token in its namespace. Rotate the existing opspilot-git
    Secret separately when rotating this token. Existing credentials are preserved.
-3. Under Settings → Actions → Runners use a dedicated ephemeral Linux runner
-   with label opspilot-setup and private access to K3s. Restrict the runner group
-   to this workflow on main. Do not expose it to pull requests. Install Bash,
-   Git, gh, jq, Python 3, Helm 3 and compatible kubectl. Provide no ambient
-   cloud or cluster credentials. Provision a fresh runner for each job.
+3. Set READ_ONLY_KUBECONFIG in dev-health with the reads listed in the GitOps
+   guide. Both configs must allow GET of the kube-system Namespace, use inline
+   CA data, a certificate or token, and server https://127.0.0.1:6443.
+   The certificate must cover that address. Never disable verification.
+   Set repository variable DEV_INSTANCE_ID from Terraform output instance_id.
+   GitHub-hosted Ubuntu opens a private SSM session for the job. No additional
+   EC2, public Kubernetes port or self-hosted runner is needed.
 4. Set repository variable DEV_CLUSTER_UID to the output of
    `sudo k3s kubectl get ns kube-system -o jsonpath='{.metadata.uid}'`
    on the intended server. Verify DEV_ACCOUNT. Repeat identity verification
