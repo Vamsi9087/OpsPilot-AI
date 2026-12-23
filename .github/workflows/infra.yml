@@ -9,7 +9,6 @@ on:
       digest: {description: Reviewed private plan SHA256 required for apply}
 permissions:
   contents: read
-  id-token: write
 concurrency: opspilot-dev-infra
 jobs:
   infrastructure:
@@ -36,9 +35,9 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.DEV_ROLE }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ap-south-1
-          audience: sts.amazonaws.com
       - working-directory: infra
         shell: bash
         env:
