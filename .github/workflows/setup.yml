@@ -1,0 +1,71 @@
+name: Start OpsPilot dev
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [check, deploy]
+        required: true
+        description: Check prerequisites or deploy the approved release
+permissions:
+  contents: read
+concurrency: opspilot-dev-infra
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Verify branch and render the migration
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACCOUNT: ${{ vars.DEV_ACCOUNT }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          bash gitops/start.sh render
+      - name: Verify deployment access is configured
+        env:
+          UID_EXPECTED: ${{ vars.DEV_CLUSTER_UID }}
+        run: |
+          test -n "$UID_EXPECTED" || { echo "::error::Set DEV_CLUSTER_UID and configure the protected runner. See gitops/START.md"; exit 1; }
+  cluster:
+    needs: validate
+    runs-on: [self-hosted, opspilot-setup]
+    environment: dev-setup
+    timeout-minutes: 30
+    env:
+      ACCOUNT: ${{ vars.DEV_ACCOUNT }}
+      UID_EXPECTED: ${{ vars.DEV_CLUSTER_UID }}
+    steps:
+      - run: echo "KUBECONFIG=$RUNNER_TEMP/opspilot-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Verify target and release
+        env:
+          CONFIG: ${{ secrets.SETUP_KUBECONFIG }}
+          GH_TOKEN: ${{ github.token }}
+          HAS_REPO_TOKEN: ${{ secrets.ARGO_READ_TOKEN != '' }}
+        run: |
+          umask 077
+          test -n "$CONFIG"
+          test "$HAS_REPO_TOKEN" = true
+          printf '%s' "$CONFIG" > "$KUBECONFIG"
+          unset CONFIG
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          bash gitops/start.sh check
+      - name: Prepare cluster and database
+        if: inputs.mode == 'deploy'
+        run: bash gitops/start.sh prepare
+      - name: Connect private repository and sync
+        if: inputs.mode == 'deploy'
+        env:
+          REPO_TOKEN: ${{ secrets.ARGO_READ_TOKEN }}
+        run: bash gitops/start.sh sync
+      - name: Check workloads and endpoints
+        if: inputs.mode == 'deploy'
+        run: bash gitops/start.sh verify
+      - if: always()
+        run: |
+          unlink "$KUBECONFIG" || true
+          echo "OpsPilot ${{ inputs.mode }} at $GITHUB_SHA — ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
