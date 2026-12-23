@@ -37,8 +37,8 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.DEV_ROLE }}
-          allowed-account-ids: ${{ vars.DEV_ACCOUNT }}
           aws-region: ap-south-1
+          audience: sts.amazonaws.com
       - working-directory: infra
         shell: bash
         env:
