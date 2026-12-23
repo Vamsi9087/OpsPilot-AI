@@ -47,7 +47,7 @@ jobs:
           TF_VAR_k3s_sha256: ${{ vars.K3S_SHA256_JSON }}
           TF_VAR_github_repository: ${{ github.repository }}
         run: |
-          terraform init -input=false -lockfile=readonly -backend-config="bucket=$BUCKET" -backend-config="expected_bucket_owner=$TF_VAR_account_id"
+          terraform init -input=false -lockfile=readonly -backend-config="bucket=$BUCKET"
           test "$(terraform workspace show)" = default
           case "$INTENT" in
             deploy) flags=() ;;
