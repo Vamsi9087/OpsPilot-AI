@@ -28,8 +28,8 @@ The dashboard stays private. A green run does not test login or incident deliver
    fine-grained GitHub token with Contents read only for this repository.
    Argo stores this token in its namespace. Rotate the existing opspilot-git
    Secret separately when rotating this token. Existing credentials are preserved.
-3. Set READ_ONLY_KUBECONFIG in dev-health with the reads listed in the GitOps
-   guide. Both configs must allow GET of the kube-system Namespace, use inline
+3. Follow [the K3s OIDC guide](oidc/README.md) for check and health.
+   The separate deploy config must allow GET of the kube-system Namespace, use inline
    CA data, a certificate or token, and server https://127.0.0.1:6443.
    The certificate must cover that address. Never disable verification.
    Set repository variable DEV_INSTANCE_ID from Terraform output instance_id.

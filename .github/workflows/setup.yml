@@ -52,7 +52,9 @@ jobs:
       - name: Open private K3s tunnel and verify cluster
         run: bash gitops/tunnel.sh open
         env:
-          CONFIG: ${{ secrets.SETUP_KUBECONFIG }}
+          AUTH_MODE: ${{ inputs.mode }}
+          DEV_K3S_CA_B64: ${{ vars.DEV_K3S_CA_B64 }}
+          CONFIG: ${{ inputs.mode == 'deploy' && secrets.SETUP_KUBECONFIG || '' }}
           INSTANCE: ${{ vars.DEV_INSTANCE_ID }}
           ACCOUNT: ${{ vars.DEV_ACCOUNT }}
           UID_EXPECTED: ${{ vars.DEV_CLUSTER_UID }}

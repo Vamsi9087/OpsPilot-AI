@@ -42,7 +42,7 @@ health alone cannot verify loopback intake or queue delivery.
 
 Dispatch health at the merged main SHA after sync. Follow START.md to
 configure the hosted runner's private SSM tunnel. Use a trusted
-READ_ONLY_KUBECONFIG with CA verification, Application and rollout reads
+GitHub OIDC identity with CA verification, Application and rollout reads
 plus GET on the opspilot-dashboard Service and Endpoints
 and service proxy GET for checkout and inventory. Review Actions summaries
 and failed step logs. No external reporting credentials are required.
