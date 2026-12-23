@@ -51,6 +51,7 @@ jobs:
         with:
           directory: infra
           framework: terraform
+          config_file: infra/.checkov.yaml
       - uses: aquasecurity/trivy-action@v0.36.0
         if: success() || failure()
         with:

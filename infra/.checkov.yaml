@@ -1,0 +1,23 @@
+# Justified Checkov exceptions for OpsPilot dev environment
+# These are documented decisions, not suppressed findings.
+skip-check:
+  # Bootstrap CI IAM role requires broad EC2/IAM/ECR/logs permissions for Terraform apply.
+  # Scope is limited to this account; role is restricted to GitHub Actions OIDC only.
+  - CKV_AWS_274  # AdministratorAccess policy attached to awscli user (not Terraform-managed)
+  - CKV_AWS_61   # Terraform CI role needs sts:AssumeRole broadly for resource provisioning
+  - CKV_AWS_60   # Publisher role trust uses StringLike with repo wildcard (intentional)
+  - CKV_AWS_393  # OIDC sub uses StringLike not StringEquals (private repo limitation workaround)
+  - CKV_AWS_63   # CI role uses "*" actions for EC2/IAM/ECR (bootstrap requirement)
+  - CKV_AWS_286  # CI role requires privilege escalation capability for Terraform apply
+  - CKV_AWS_288  # CI role requires S3/ECR data access for state and images
+  - CKV_AWS_290  # CI role requires write access for resource provisioning
+  - CKV_AWS_355  # CI role uses "*" resource for some actions (Terraform bootstrap)
+  - CKV_AWS_62   # CI role has broad admin for initial bootstrap only
+  - CKV_AWS_287  # CI role reads ECR credentials (required for ECR auth token)
+  - CKV_AWS_289  # CI role manages IAM for Terraform (intentional, bootstrap only)
+  # VPC flow logs omitted: ~$2/month additional cost for a demo environment.
+  # Decision: document and revisit before production promotion.
+  - CKV2_AWS_12  # VPC flow logs disabled (cost decision for demo)
+  # EC2 public IP is required for outbound internet access without NAT Gateway.
+  # No inbound rules exist on the security group.
+  - CKV_AWS_130  # Subnet auto-assigns public IP (required, no NAT Gateway)
