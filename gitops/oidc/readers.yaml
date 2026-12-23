@@ -1,0 +1,48 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: oidc-opspilot-cluster-identity
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: opspilot-cluster-identity
+subjects:
+  - {kind: User, apiGroup: rbac.authorization.k8s.io, name: "opspilot-github:dev-setup"}
+  - {kind: User, apiGroup: rbac.authorization.k8s.io, name: "opspilot-github:dev-health"}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: oidc-github-deploy-read
+  namespace: opspilot-dev
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-deploy-read
+subjects:
+  - {kind: User, apiGroup: rbac.authorization.k8s.io, name: "opspilot-github:dev-setup"}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: oidc-github-health
+  namespace: opspilot-dev
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: github-health
+subjects:
+  - {kind: User, apiGroup: rbac.authorization.k8s.io, name: "opspilot-github:dev-health"}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: oidc-opspilot-argo-health
+  namespace: argocd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opspilot-argo-health
+subjects:
+  - {kind: User, apiGroup: rbac.authorization.k8s.io, name: "opspilot-github:dev-setup"}
+  - {kind: User, apiGroup: rbac.authorization.k8s.io, name: "opspilot-github:dev-health"}

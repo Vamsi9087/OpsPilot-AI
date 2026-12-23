@@ -1,0 +1,22 @@
+apiVersion: apiserver.config.k8s.io/v1
+kind: AuthenticationConfiguration
+jwt:
+  - issuer:
+      url: https://token.actions.githubusercontent.com
+      audiences: ["opspilot-k3s-1508360041-dev"]
+      audienceMatchPolicy: MatchAny
+    claimValidationRules:
+      - {claim: repository_id, requiredValue: "1508360041"}
+      - {claim: repository_owner_id, requiredValue: "165000233"}
+      - {claim: repository, requiredValue: Vamsi9087/OpsPilot-AI}
+      - {claim: ref, requiredValue: refs/heads/main}
+      - {claim: event_name, requiredValue: workflow_dispatch}
+      - expression: >-
+          (claims.environment == 'dev-setup' &&
+           claims.workflow_ref == 'Vamsi9087/OpsPilot-AI/.github/workflows/setup.yml@refs/heads/main') ||
+          (claims.environment == 'dev-health' &&
+           claims.workflow_ref == 'Vamsi9087/OpsPilot-AI/.github/workflows/release.yml@refs/heads/main')
+    claimMappings:
+      username:
+        claim: environment
+        prefix: "opspilot-github:"

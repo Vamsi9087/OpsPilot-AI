@@ -20,13 +20,23 @@ fi
 
 [[ $1 == open && $GITHUB_REF == refs/heads/main ]]
 [[ $INSTANCE =~ ^i-[0-9a-f]{17}$ && $ACCOUNT =~ ^[0-9]{12}$ ]]
-[[ -n $CONFIG && -n $UID_EXPECTED ]]
+[[ -n $UID_EXPECTED ]]
 command -v session-manager-plugin >/dev/null
 test "$(aws sts get-caller-identity --query Account --output text)" = "$ACCOUNT"
 mkdir "$dir"
 export KUBECONFIG="$dir/config"
-printf '%s' "$CONFIG" > "$KUBECONFIG"
+case "$AUTH_MODE" in
+  check|health)
+    python3 -I gitops/oidc/client.py config > "$KUBECONFIG"
+    ;;
+  deploy)
+    [[ -n $CONFIG ]] || { echo "::error::Missing approved deployment credential"; exit 1; }
+    printf '%s' "$CONFIG" > "$KUBECONFIG"
+    ;;
+  *) exit 1 ;;
+esac
 unset CONFIG
+if [[ $AUTH_MODE == deploy ]]; then
 kubectl config view --minify -o json | jq -e '
   .clusters[0].cluster as $c |
   $c.server=="https://127.0.0.1:6443" and
@@ -34,6 +44,7 @@ kubectl config view --minify -o json | jq -e '
   ($c["insecure-skip-tls-verify"] != true) and
   ($c["proxy-url"] == null) and ($c["tls-server-name"] == null) and
   (.users[0].user | .exec==null and .["auth-provider"]==null)' >/dev/null
+fi
 
 setsid aws ssm start-session --region ap-south-1 --target "$INSTANCE" \
   --document-name opspilot-dev-k3s \
