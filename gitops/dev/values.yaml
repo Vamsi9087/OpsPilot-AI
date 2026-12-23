@@ -1,0 +1,3 @@
+checkout: opspilot/checkout:dev
+inventory: opspilot/inventory:dev
+dashboard: opspilot/dashboard:dev

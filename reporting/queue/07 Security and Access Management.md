@@ -1,0 +1,1 @@
+Keep dev-engine and dev-grafana secrets outside Git. Restart the pod after rotation. Restrict namespace writers because renamed containers can escape digest checks. Keep Google authorization on the host. Sources observability/README.md, gitops/README.md, ARCHITECTURE.md.

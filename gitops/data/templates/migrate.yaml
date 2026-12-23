@@ -1,0 +1,56 @@
+{{- with .Values.migration }}
+{{- if .enabled }}
+{{- if or (ne $.Release.Name "opspilot") (ne $.Release.Namespace "opspilot-dev") (not (regexMatch "^[0-9]{12}[.]dkr[.]ecr[.]ap-south-1[.]amazonaws[.]com/opspilot-dev@sha256:[a-f0-9]{64}$" .image)) }}
+{{- fail "require opspilot in opspilot-dev and pinned engine image" }}
+{{- end }}
+{{- if or (ne (sha256sum (default "" .engine)) "f5fed93399076c00d5f982180975baf050a119fcdc477ede7ab11203f40c42e7") (ne (sha256sum (default "" .recovery)) "70e1f86c9c26906bd54727cbfbc0fdeb0a29b6b86c638c8c557989649f6f51da") }}
+{{- fail "supply both reviewed schemas via --set-file" }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: opspilot-migrate}
+spec:
+  podSelector: {matchLabels: {app: opspilot-migrate}}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to: [{podSelector: {matchLabels: {app: opspilot-postgres}}}]
+      ports: [{protocol: TCP, port: 5432}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: opspilot-migrate-v1}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 120
+  template:
+    metadata: {labels: {app: opspilot-migrate}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: migrate
+          image: {{ .image | quote }}
+          workingDir: /app/engine
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources:
+            requests: {cpu: 25m, memory: 48Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          command: [node, --input-type=module, -e]
+          args:
+            - |
+{{ $.Files.Get "bootstrap.mjs" | replace "$" "$$" | indent 14 }}
+          env:
+            - {name: ENGINE_SQL, value: {{ .engine | b64enc | quote }}}
+            - {name: RECOVERY_SQL, value: {{ .recovery | b64enc | quote }}}
+            {{- range $key, $secret := dict "ADMIN" "opspilot-postgres" "ENGINE" "opspilot-engine-db" "READER" "opspilot-reader-db" }}
+            - name: {{ $key }}
+              valueFrom: {secretKeyRef: {name: {{ $secret }}, key: password}}
+            {{- end }}
+{{- end }}
+{{- end }}

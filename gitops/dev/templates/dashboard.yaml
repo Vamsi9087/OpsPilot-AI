@@ -1,0 +1,54 @@
+apiVersion: v1
+kind: Service
+metadata: {name: opspilot-dashboard}
+spec:
+  type: ClusterIP
+  selector: {app: opspilot-dashboard}
+  ports: [{port: 3000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: opspilot-dashboard}
+spec:
+  selector: {matchLabels: &labels {app: opspilot-dashboard}}
+  template:
+    metadata: {labels: *labels}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: dashboard
+          image: {{ .Values.dashboard | quote }}
+          ports: [{containerPort: 3000}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 384Mi}
+          env:
+            {{- range $key := list "DASHBOARD_DATABASE_URL" "DASHBOARD_PASSWORD" "DASHBOARD_VIEWER_PASSWORD" }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef: {name: opspilot-dashboard, key: {{ $key }}}
+            {{- end }}
+          livenessProbe:
+            tcpSocket: {port: 3000}
+            periodSeconds: 15
+          readinessProbe:
+            periodSeconds: 30
+            timeoutSeconds: 10
+            exec:
+              command:
+                - node
+                - -e
+                - |
+                  const url = 'http://127.0.0.1:3000/'
+                  const token = Buffer.from('viewer:' + process.env.DASHBOARD_VIEWER_PASSWORD).toString('base64')
+                  Promise.all([
+                    fetch(url, {redirect:'error'}),
+                    fetch(url, {redirect:'error', headers:{Authorization:'Basic ' + token}})
+                  ]).then(([guest, viewer]) => process.exit(guest.status === 401 && viewer.status === 200 ? 0 : 1))
+                    .catch(() => process.exit(1))

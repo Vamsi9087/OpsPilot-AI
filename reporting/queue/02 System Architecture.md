@@ -1,0 +1,1 @@
+Alertmanager → Node intake → PostgreSQL event and outbox → BullMQ workers. SQL preserves events for replay. The dashboard reads projections. Keep the coordinator outside the fault namespace. Sources ARCHITECTURE.md, engine/schema.sql.

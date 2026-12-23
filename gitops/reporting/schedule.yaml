@@ -1,0 +1,56 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: report-state, namespace: opspilot-reporting}
+spec:
+  storageClassName: encrypted-retain
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 2Gi}}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: reports, namespace: opspilot-reporting}
+spec:
+  suspend: true
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 840
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: worker
+              image: example.invalid/reporting:disabled
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
+              resources:
+                requests: {cpu: 50m, memory: 96Mi}
+                limits: {cpu: 500m, memory: 384Mi}
+              env:
+                - {name: HOME, value: /tmp}
+                - name: OPSPILOT_REPOSITORY
+                  valueFrom: {secretKeyRef: {name: reporting-github, key: repository}}
+                - name: GH_TOKEN
+                  valueFrom: {secretKeyRef: {name: reporting-github, key: token}}
+                - name: CUTOVER
+                  valueFrom: {secretKeyRef: {name: reporting-cutover, key: owner}}
+              volumeMounts:
+                - {name: state, mountPath: /state}
+                - {name: auth, mountPath: /auth, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - {name: state, persistentVolumeClaim: {claimName: report-state}}
+            - {name: auth, secret: {secretName: reporting-google, defaultMode: 0440}}
+            - {name: tmp, emptyDir: {medium: Memory, sizeLimit: 32Mi}}

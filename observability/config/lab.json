@@ -1,0 +1,14 @@
+{
+  "uid":"lab","title":"Checkout and inventory","schemaVersion":40,"refresh":"15s",
+  "time":{"from":"now-30m","to":"now"},
+  "panels":[
+    {"id":1,"title":"Server p95 (ms)","type":"timeseries","gridPos":{"x":0,"y":0,"w":24,"h":9},
+     "datasource":{"type":"prometheus","uid":"prom"},"targets":[{"refId":"A","expr":"lab:p95_ms","legendFormat":"{{service_name}}"}]},
+    {"id":3,"title":"Server requests per second","type":"timeseries","gridPos":{"x":0,"y":9,"w":12,"h":8},
+     "datasource":{"type":"prometheus","uid":"prom"},"targets":[{"refId":"A","expr":"lab:server_rps","legendFormat":"{{service_name}}"}]},
+    {"id":4,"title":"Estimated server errors (2m)","type":"timeseries","gridPos":{"x":12,"y":9,"w":12,"h":8},
+     "datasource":{"type":"prometheus","uid":"prom"},"targets":[{"refId":"A","expr":"lab:server_errors_2m or (0 * lab:server_rps)","legendFormat":"{{service_name}}"}]},
+    {"id":2,"title":"Requests and trace links","type":"logs","gridPos":{"x":0,"y":17,"w":24,"h":10},
+     "datasource":{"type":"loki","uid":"loki"},"targets":[{"refId":"A","expr":"{service_name=~\"checkout|inventory\"}"}]}
+  ]
+}

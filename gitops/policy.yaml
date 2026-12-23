@@ -1,0 +1,41 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata: {name: opspilot-dev-guardrails}
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: isolate-pods
+      match: &pods
+        any:
+          - resources: {kinds: [Pod], namespaces: [opspilot-dev]}
+      validate:
+        message: Disable token mounting, privileged containers and host namespaces.
+        pattern:
+          spec:
+            automountServiceAccountToken: false
+            "=(hostNetwork)": false
+            "=(hostPID)": false
+            "=(hostIPC)": false
+            containers: &safe
+              - "=(securityContext)":
+                  "=(privileged)": false
+            "=(initContainers)": *safe
+            "=(ephemeralContainers)": *safe
+    - name: require-published-images
+      match: *pods
+      validate:
+        message: Use an immutable OpsPilot dev ECR digest.
+        foreach:
+          - list: "request.object.spec.[containers, initContainers, ephemeralContainers][]"
+            preconditions:
+              all:
+                - key: "{{ element.name }}"
+                  operator: AnyIn
+                  value: [checkout, inventory, engine, dashboard]
+            deny:
+              conditions:
+                all:
+                  - key: "{{ regex_match('^ACCOUNT[.]dkr[.]ecr[.]ap-south-1[.]amazonaws[.]com/opspilot-dev@sha256:[a-f0-9]{64}$', element.image) }}"
+                    operator: Equals
+                    value: false

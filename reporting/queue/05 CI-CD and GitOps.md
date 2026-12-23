@@ -1,0 +1,1 @@
+Protect main and workflow changes. Configure PUBLISHER_ROLE and ECR_REPOSITORY_URL. Promote all three image digests from one successful Dev delivery through review. Apply Kyverno policy before Argo CD manifests. Source gitops/README.md.

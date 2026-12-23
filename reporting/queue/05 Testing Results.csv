@@ -1,0 +1,11 @@
+Test source,Run ID,Outcome,Evidence
+engine/intake.test.ts,20261223-local,Passed,Authentication and replay
+engine/delivery.test.ts,20261223-local,Passed,Redis and BullMQ 6.9.0
+engine/jobs.test.ts,20261223-local,Passed,Coordination and retry limits
+inference/rca.test.ts,20261223-local,Passed,Offline evidence selection only
+recovery/reset.test.mts,20261223-local,Passed,Mock Kubernetes client
+local-test.sh,20261223-local,Passed,12 views at 1100 and 375 pixels with 10 roles and one report
+simulations/dry.mjs,20261223-local,Passed,8 dry runs only
+infra/offline.tftest.hcl,20261223-local,Passed,Mock AWS provider
+Checkov,20261223-local,Open,58 passed and 7 failed
+npm audit,20261223-local,Passed,Zero reported across engine dashboard and lab

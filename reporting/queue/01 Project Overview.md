@@ -1,0 +1,1 @@
+OpsPilot AI investigates development incidents. The proposed workflow links alerts to evidence, requires approval for remediation and checks recovery independently. Evaluate against scripted triage using identical faults. Source ARCHITECTURE.md.

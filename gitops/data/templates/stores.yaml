@@ -1,0 +1,96 @@
+{{- range $store, $port := dict "postgres" 5432 "redis" 6379 }}
+{{- $pg := eq $store "postgres" }}
+{{- $cfg := index $.Values $store }}
+{{- $name := printf "%s-%s" $.Release.Name $store }}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{ $name }}}
+spec:
+  clusterIP: None
+  selector: {app: {{ $name }}}
+  ports: [{port: {{ $port }}}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: {{ $name }}}
+spec:
+  podSelector: {matchLabels: {app: {{ $name }}}}
+  policyTypes: [Ingress, Egress]
+  egress: []
+  ingress:
+    - ports: [{protocol: TCP, port: {{ $port }}}]
+      from:
+        - podSelector: {matchLabels: {app: dev-observability}}
+        {{- if $pg }}
+        - podSelector: {matchLabels: {app: opspilot-dashboard}}
+        {{- if $.Values.migration.enabled }}
+        - podSelector: {matchLabels: {app: opspilot-migrate}}
+        {{- end }}
+        {{- end }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: {{ $name }}}
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector: {matchLabels: &labels {app: {{ $name }}}}
+  template:
+    metadata: {labels: *labels}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ ternary 70 999 $pg }}
+        runAsGroup: {{ ternary 70 1000 $pg }}
+        fsGroup: {{ ternary 70 1000 $pg }}
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: {{ $store }}
+          image: {{ $cfg.image | quote }}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          ports: [{containerPort: {{ $port }}}]
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          volumeMounts:
+            - {name: data, mountPath: {{ ternary "/var/lib/postgresql/data" "/data" $pg }}}
+          {{- if $pg }}
+          env:
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - {name: POSTGRES_DB, value: opspilot}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ $name }}, key: password}}
+          {{- else }}
+          env:
+            - name: REDISCLI_AUTH
+              valueFrom: {secretKeyRef: {name: {{ $name }}, key: password}}
+          command: [sh, -ec]
+          args:
+            - |
+              case "$REDISCLI_AUTH" in ''|*[!A-Za-z0-9]*) exit 1;; esac
+              exec redis-server - --appendonly yes --appendfsync everysec --maxmemory 160mb <<EOF_CONFIG
+              requirepass $REDISCLI_AUTH
+              EOF_CONFIG
+          {{- end }}
+          startupProbe:
+            exec: &check
+              {{- if $pg }}
+              command: [pg_isready, -h, 127.0.0.1, -U, postgres, -d, opspilot]
+              {{- else }}
+              command: [sh, -ec, 'test "$(redis-cli ping)" = PONG']
+              {{- end }}
+            timeoutSeconds: 4
+            periodSeconds: 5
+            failureThreshold: 120
+          readinessProbe: {exec: *check, timeoutSeconds: 4, periodSeconds: 10}
+          livenessProbe: {exec: *check, timeoutSeconds: 5, periodSeconds: 20, failureThreshold: 6}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: {{ $.Values.storageClass | quote }}
+        resources: {requests: {storage: {{ $cfg.size | quote }}}}
+{{- end }}

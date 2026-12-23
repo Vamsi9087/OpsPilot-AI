@@ -1,0 +1,1 @@
+The Mumbai development plan uses one EC2 host with K3s, gp3 storage and private ECR. Host failure interrupts the cluster. Review the Terraform plan and refresh regional prices before provisioning. Sources infra/README.md, ARCHITECTURE.md.

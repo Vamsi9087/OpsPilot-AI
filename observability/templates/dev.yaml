@@ -1,0 +1,89 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: dev-observability}
+data:
+{{ (.Files.Glob "config/*").AsConfig | indent 2 }}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: otel-collector}
+spec:
+  selector: &labels {app: dev-observability}
+  ports: [{port: 4318}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: dev-observability}
+spec:
+  strategy: {type: Recreate}
+  selector: {matchLabels: &app {app: dev-observability}}
+  template:
+    metadata:
+      labels: *app
+      annotations:
+        checksum/config: {{ (.Files.Glob "config/*").AsConfig | sha256sum | quote }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {fsGroup: 10001, runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      volumes:
+        - {name: config, configMap: {name: dev-observability}}
+        - {name: logs, hostPath: {path: /var/log/pods, type: Directory}}
+        - {name: token, secret: {secretName: dev-engine, items: [{key: ALERT_TOKEN, path: token}]}}
+      containers:
+        - name: engine
+          securityContext: &limited {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          image: {{ .Values.engineImage | default "opspilot/engine:dev" | quote }}
+          env:
+            - {name: DATABASE_URL, valueFrom: {secretKeyRef: {name: dev-engine, key: DATABASE_URL}}}
+            - {name: REDIS_URL, valueFrom: {secretKeyRef: {name: dev-engine, key: REDIS_URL}}}
+            - {name: ALERT_TOKEN, valueFrom: {secretKeyRef: {name: dev-engine, key: ALERT_TOKEN}}}
+            - {name: ALERT_ENV, value: dev}
+            - {name: RCA_OPENAI, value: "0"}
+{{- if eq (.Values.nimEnabled | toJson) "true" }}
+            - {name: RCA_NIM, value: "1"}
+            - {name: RCA_MODEL, valueFrom: {secretKeyRef: {name: dev-engine, key: RCA_MODEL}}}
+            - {name: NVIDIA_API_KEY, valueFrom: {secretKeyRef: {name: dev-engine, key: NVIDIA_API_KEY}}}
+{{- else }}
+            - {name: RCA_NIM, value: "0"}
+{{- end }}
+            - {name: PORT, value: "8080"}
+            - {name: PROMETHEUS_URL, value: "http://127.0.0.1:9090"}
+        - name: collector
+          image: otel/opentelemetry-collector-contrib:0.123.0
+          args: ["--config=/cfg/collector.yaml"]
+          securityContext: {runAsUser: 10001, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - &cfg {name: config, mountPath: /cfg, readOnly: true}
+            - {name: logs, mountPath: /var/log/pods, readOnly: true}
+        - name: prometheus
+          securityContext: &nobody {runAsUser: 65534, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          image: prom/prometheus:v3.3.0
+          args: [--config.file=/cfg/prometheus.yaml, --storage.tsdb.path=/tmp/prom, --storage.tsdb.retention.time=6h, --web.listen-address=127.0.0.1:9090]
+          volumeMounts: [*cfg]
+        - name: alertmanager
+          securityContext: *nobody
+          image: prom/alertmanager:v0.28.1
+          args: [--config.file=/cfg/alerts.yaml, --storage.path=/tmp/am, --cluster.listen-address=, --web.listen-address=127.0.0.1:9093]
+          volumeMounts: [*cfg, {name: token, mountPath: /auth, readOnly: true}]
+        - name: loki
+          securityContext: *limited
+          image: grafana/loki:3.4.2
+          args: [-config.file=/cfg/loki.yaml]
+          volumeMounts: [*cfg]
+        - name: tempo
+          securityContext: {runAsUser: 10001, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          image: grafana/tempo:2.7.2
+          args: [-config.file=/cfg/tempo.yaml]
+          volumeMounts: [*cfg]
+        - name: grafana
+          securityContext: *limited
+          image: grafana/grafana:11.6.0
+          env:
+            - {name: GF_SERVER_HTTP_ADDR, value: "127.0.0.1"}
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: dev-grafana, key: password}}
+          volumeMounts:
+{{- range $dir, $file := dict "datasources" "sources.yaml" "dashboards" "provider.yaml" }}
+            - {name: config, mountPath: /etc/grafana/provisioning/{{ $dir }}/{{ $file }}, subPath: {{ $file }}}
+{{- end }}
+            - {name: config, mountPath: /boards/lab.json, subPath: lab.json}

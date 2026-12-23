@@ -1,0 +1,72 @@
+name: Reviewed dev infrastructure
+on:
+  workflow_dispatch:
+    inputs:
+      step: {type: choice, options: [plan, apply], required: true}
+      intent: {type: choice, options: [deploy, cleanup], required: true}
+      revision: {required: true, description: Reviewed full main SHA}
+      target: {required: true, description: ACCOUNT/ap-south-1/BUCKET/opspilot/dev/terraform.tfstate}
+      digest: {description: Reviewed private plan SHA256 required for apply}
+permissions:
+  contents: read
+  id-token: write
+concurrency: opspilot-dev-infra
+jobs:
+  infrastructure:
+    if: github.ref == 'refs/heads/main' && inputs.revision == github.sha && github.run_attempt == 1
+    environment: dev-${{ inputs.step == 'plan' && 'plan' || inputs.intent }}
+    runs-on: ubuntu-latest
+    env:
+      STEP: ${{ inputs.step }}
+      INTENT: ${{ inputs.intent }}
+      TARGET: ${{ inputs.target }}
+      DIGEST: ${{ inputs.digest }}
+      BUCKET: ${{ vars.DEV_STATE_BUCKET }}
+      TF_VAR_account_id: ${{ vars.DEV_ACCOUNT }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: hashicorp/setup-terraform@v3
+        with: {terraform_version: '1.17.3', terraform_wrapper: false}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TF_VAR_account_id" =~ ^[0-9]{12}$ && -n "$BUCKET" ]]
+          test "$TARGET" = "$TF_VAR_account_id/ap-south-1/$BUCKET/opspilot/dev/terraform.tfstate"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.DEV_ROLE }}
+          allowed-account-ids: ${{ vars.DEV_ACCOUNT }}
+          aws-region: ap-south-1
+      - working-directory: infra
+        shell: bash
+        env:
+          TF_VAR_budget_email: ${{ secrets.BUDGET_EMAIL }}
+          TF_VAR_monthly_usd: ${{ vars.MONTHLY_USD }}
+          TF_VAR_k3s_version: ${{ vars.K3S_VERSION }}
+          TF_VAR_k3s_sha256: ${{ vars.K3S_SHA256_JSON }}
+          TF_VAR_github_repository: ${{ github.repository }}
+        run: |
+          terraform init -input=false -lockfile=readonly -backend-config="bucket=$BUCKET" -backend-config="expected_bucket_owner=$TF_VAR_account_id"
+          test "$(terraform workspace show)" = default
+          case "$INTENT" in
+            deploy) flags=() ;;
+            cleanup) flags=(-destroy) ;;
+            *) exit 1 ;;
+          esac
+          prefix="plans/dev/$GITHUB_REPOSITORY/$GITHUB_SHA/$INTENT"
+          bucket=(--bucket "$BUCKET" --expected-bucket-owner "$TF_VAR_account_id")
+          if [[ "$STEP" == plan ]]; then
+            terraform plan -input=false "${flags[@]}" -out=dev.tfplan >/dev/null
+            DIGEST=$(sha256sum dev.tfplan | cut -d' ' -f1)
+            aws s3api put-object "${bucket[@]}" --key "$prefix/$DIGEST" --body dev.tfplan --if-none-match '*' >/dev/null
+            echo "$TARGET $prefix/$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          else
+            [[ "$STEP" == apply && "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+            aws s3api get-object "${bucket[@]}" --key "$prefix/$DIGEST" dev.tfplan >/dev/null
+            echo "$DIGEST  dev.tfplan" | sha256sum -c -
+            terraform apply -input=false dev.tfplan
+          fi
+      - if: always()
+        run: echo "$STEP $INTENT $GITHUB_SHA ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,33 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: opspilot-dev, namespace: argocd}
+spec:
+  sourceRepos: [https://github.com/Vamsi9087/OpsPilot-AI.git]
+  destinations: [{server: https://kubernetes.default.svc, namespace: opspilot-dev}]
+  namespaceResourceWhitelist:
+    - {group: apps, kind: Deployment}
+    - {group: "", kind: Service}
+    - {group: "", kind: ConfigMap}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: opspilot-dev, namespace: argocd}
+spec:
+  project: opspilot-dev
+  destination: {server: https://kubernetes.default.svc, namespace: opspilot-dev}
+  revisionHistoryLimit: 5
+  sources:
+    - repoURL: &repo https://github.com/Vamsi9087/OpsPilot-AI.git
+      targetRevision: main
+      path: gitops/dev
+      helm:
+        parameters:
+          - {name: checkout, value: "ACCOUNT.dkr.ecr.ap-south-1.amazonaws.com/opspilot-dev@sha256:CHECKOUT"}
+          - {name: inventory, value: "ACCOUNT.dkr.ecr.ap-south-1.amazonaws.com/opspilot-dev@sha256:INVENTORY"}
+          - {name: dashboard, value: "ACCOUNT.dkr.ecr.ap-south-1.amazonaws.com/opspilot-dev@sha256:DASHBOARD"}
+    - repoURL: *repo
+      targetRevision: main
+      path: observability
+      helm:
+        parameters:
+          - {name: engineImage, value: "ACCOUNT.dkr.ecr.ap-south-1.amazonaws.com/opspilot-dev@sha256:ENGINE"}

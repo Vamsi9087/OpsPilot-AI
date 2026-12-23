@@ -1,0 +1,1 @@
+For host loss, pause mutations. Establish the last consistent SQL state before reconciling missing Redis jobs. Verify workload revision and fresh health signals before resuming. Backup restoration, recovery time and acceptable data loss require validation. Source ARCHITECTURE.md.

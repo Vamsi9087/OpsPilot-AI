@@ -1,0 +1,1 @@
+The proposed commander limits concurrent readers to two. Correlate telemetry, workload UID and deployment revision. Require evidence IDs for hypotheses and flag weak evidence. Keep deterministic triage available offline. Sources ARCHITECTURE.md, inference/rca.ts.

@@ -1,0 +1,175 @@
+name: Dev delivery
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+    inputs:
+      revision: {required: true, description: Reviewed full main SHA}
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '24'}
+      - run: sudo apt-get update && sudo apt-get install -y redis-server
+      - run: npm ci && npm test
+        working-directory: engine
+      - run: node --test recovery/reset.test.mts
+      - run: npm run test:ops
+      - run: node simulations/experiment.test.mjs
+      - run: python3 -B -m doctest finops/cost.py
+      - run: node simulations/dry.mjs --test
+      - run: npm ci --ignore-scripts && npm run check
+        working-directory: dashboard
+      - run: npm ci --ignore-scripts && node --check service.cjs
+        working-directory: lab
+      - run: python3 -m pip install 'PyYAML==6.0.3'
+      - run: KIROCREW_SCRATCH="$RUNNER_TEMP" python3 -B -m unittest test_host test_export test_worker test_k3s
+        working-directory: reporting
+      - uses: hashicorp/setup-terraform@v3
+      - working-directory: infra
+        run: |
+          terraform fmt -check
+          terraform init -backend=false -lockfile=readonly
+          terraform validate
+          terraform test -filter=offline.tftest.hcl
+      - run: |
+          helm lint gitops/dev observability
+          helm lint --strict gitops/data
+          helm template opspilot gitops/data -n opspilot-dev
+          python3 -B gitops/data/check.py
+          helm template dev gitops/dev -n opspilot-dev
+          helm template dev observability -n opspilot-dev
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: infra
+          framework: terraform
+      - uses: aquasecurity/trivy-action@0.33.1
+        if: success() || failure()
+        with:
+          scan-type: fs
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+  images:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: checkout, file: lab/checkout.Dockerfile, context: lab}
+          - {name: inventory, file: lab/inventory.Dockerfile, context: lab}
+          - {name: dashboard, file: dashboard/Dockerfile, context: dashboard}
+          - {name: engine, file: engine/Dockerfile, context: .}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: docker build --pull --label "org.opencontainers.image.revision=$GITHUB_SHA" -t ${{ matrix.name }}:ci -f ${{ matrix.file }} ${{ matrix.context }}
+      - uses: aquasecurity/trivy-action@0.33.1
+        with:
+          scanners: vuln,secret
+          image-ref: '${{ matrix.name }}:ci'
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.revision == github.sha
+        env:
+          APP: ${{ matrix.name }}
+        run: |
+          docker image inspect --format '{{.Id}}' "$APP:ci" > "$APP.id"
+          docker save -o "$APP.tar" "$APP:ci"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.revision == github.sha
+        with:
+          name: ci-image-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            ${{ matrix.name }}.tar
+            ${{ matrix.name }}.id
+          retention-days: 1
+          overwrite: true
+  publish:
+    needs: [test, security, images]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.revision == github.sha
+    environment: dev-publish
+    outputs:
+      images: ${{ steps.push.outputs.images }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      REPO: ${{ vars.ECR_REPOSITORY_URL }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {merge-multiple: true, pattern: 'ci-image-*'}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          ACCOUNT: ${{ vars.DEV_ACCOUNT }}
+        run: |
+          [[ "$ACCOUNT" =~ ^[0-9]{12}$ ]]
+          test "$REPO" = "$ACCOUNT.dkr.ecr.ap-south-1.amazonaws.com/opspilot-dev"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.PUBLISHER_ROLE }}
+          allowed-account-ids: ${{ vars.DEV_ACCOUNT }}
+          aws-region: ap-south-1
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: login
+      - id: push
+        env:
+          REGISTRY: ${{ steps.login.outputs.registry }}
+        run: |
+          set -euo pipefail
+          refs=()
+          echo "revision $GITHUB_SHA" > digests.txt
+          test "$REPO" = "$REGISTRY/opspilot-dev"
+          for app in checkout inventory engine dashboard; do
+            docker load -i "$app.tar"
+            id=$(docker image inspect --format '{{.Id}}' "$app:ci")
+            test "$id" = "$(cat "$app.id")"
+            ref="$REPO:$app-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            docker tag "$id" "$ref"
+            docker push "$ref" | tee push.log
+            hash=$(awk '/ digest: sha256:/ {print $3}' push.log)
+            [[ "$hash" =~ ^sha256:[a-f0-9]{64}$ ]]
+            digest="$REPO@$hash"
+            docker image inspect --format '{{json .RepoDigests}}' "$ref" | jq -e --arg d "$digest" 'index($d) != null'
+            echo "$app $digest $id" | tee -a digests.txt >> "$GITHUB_STEP_SUMMARY"
+            refs+=("$digest")
+          done
+          (IFS=,; echo "images=${refs[*]}") >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: digests.txt
+          if-no-files-found: error
+  promote:
+    needs: publish
+    environment: dev-promote
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: bash gitops/release.sh promote
+        env:
+          ACCOUNT: ${{ vars.DEV_ACCOUNT }}
+          IMAGES: ${{ needs.publish.outputs.images }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+  report:
+    if: always()
+    needs: [test, security, images, publish, promote]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          jq -r 'to_entries[] | "- \(.key) — \(.value.result)"' <<< "$RESULTS" >> "$GITHUB_STEP_SUMMARY"

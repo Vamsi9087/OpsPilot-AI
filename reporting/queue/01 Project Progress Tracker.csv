@@ -1,0 +1,8 @@
+Component,Evidence,Status
+Intake,engine/intake.test.ts,Passed locally
+Recovery,recovery/reset.test.mts,Mock client passed
+Dashboard,local-test.sh,12 views verified on desktop and mobile
+Reporting,reporting/host.py,Private Google Workspace sync
+Infrastructure,infra/offline.tftest.hcl,Offline plan passed
+Deployment,ARCHITECTURE.md,Pending live setup and review
+AI,inference/rca.test.ts,Offline only

@@ -1,0 +1,5 @@
+.receipts.db*
+__pycache__/
+generated/
+.release*
+.worker*

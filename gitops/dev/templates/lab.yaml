@@ -1,0 +1,46 @@
+{{- range $app := list "checkout" "inventory" }}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{ $app }}}
+spec:
+  selector: {app: {{ $app }}}
+  ports: [{port: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{ $app }}}
+spec:
+  progressDeadlineSeconds: 180
+  revisionHistoryLimit: 3
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector: {matchLabels: &labels {app: {{ $app }}}}
+  template:
+    metadata: {labels: *labels}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: {{ $app }}
+          image: {{ index $.Values $app | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          ports: [{containerPort: 8080}]
+          readinessProbe: &probe {httpGet: {path: /healthz, port: 8080}, periodSeconds: 5}
+          livenessProbe: *probe
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {cpu: 250m, memory: 192Mi}
+          env:
+            {{- if eq $app "checkout" }}
+            - {name: INVENTORY_URL, value: "http://inventory:8080/inventory"}
+            {{- else }}
+            - {name: LATENCY_MS, value: "0"}
+            {{- end }}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-collector:4318"}
+            - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf}
+{{- end }}

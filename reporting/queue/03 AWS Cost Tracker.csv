@@ -1,0 +1,3 @@
+Region,Item,Hours,Estimated USD,Actual USD,Source
+ap-south-1,EC2 t3a.large,160,7.89,,infra/README.md
+ap-south-1,EC2 t3a.large,730,35.99,,infra/README.md

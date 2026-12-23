@@ -1,0 +1,1 @@
+Record incident ID, revision, impact, fault onset, detection and verified recovery. Link each hypothesis to evidence IDs. Record contradictory observations, remaining uncertainty, intervention and follow-up owner. No incident is asserted. Source ARCHITECTURE.md.

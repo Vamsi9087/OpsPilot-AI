@@ -1,0 +1,4 @@
+apiVersion: v2
+name: data
+description: Private single-node OpsPilot stores
+version: 0.1.0

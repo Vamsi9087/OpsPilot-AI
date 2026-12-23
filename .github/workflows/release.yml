@@ -1,0 +1,61 @@
+name: Dev release operations
+on:
+  workflow_dispatch:
+    inputs:
+      operation: {type: choice, options: [health, rollback], required: true}
+      revision: {required: true, description: Reviewed full main SHA}
+      previous: {description: Full prior approved release SHA for rollback}
+permissions:
+  contents: read
+jobs:
+  rollback:
+    if: inputs.operation == 'rollback' && github.ref == 'refs/heads/main' && inputs.revision == github.sha && inputs.previous != ''
+    environment: dev-rollback
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - run: bash gitops/release.sh rollback
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          ACCOUNT: ${{ vars.DEV_ACCOUNT }}
+          PREVIOUS: ${{ inputs.previous }}
+  health:
+    if: inputs.operation == 'health' && github.ref == 'refs/heads/main' && inputs.revision == github.sha
+    environment: dev-health
+    runs-on: [self-hosted, opspilot-dev]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - shell: bash
+        env:
+          CONFIG: ${{ secrets.READ_ONLY_KUBECONFIG }}
+          SERVER: ${{ vars.DEV_API_SERVER }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          export KUBECONFIG=$(mktemp)
+          trap 'unlink "$KUBECONFIG"' EXIT
+          printf '%s' "$CONFIG" > "$KUBECONFIG"
+          [[ "$SERVER" == https://* && -n "$CONFIG" ]]
+          test "$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')" = "$SERVER"
+          app=$(kubectl -n argocd get application opspilot-dev -o json)
+          yq ea -o=json 'select(.kind == "Application") | explode(.) | .spec.sources' gitops/argo.yaml |
+            jq -es --argjson app "$app" 'length == 1 and .[0] == $app.spec.sources and
+              (.[0] | length == 2 and all(.[]; .targetRevision | test("^[a-f0-9]{40}$"))) and
+              $app.spec.destination == {server:"https://kubernetes.default.svc",namespace:"opspilot-dev"} and
+              $app.status.sync.status == "Synced" and $app.status.health.status == "Healthy" and
+              $app.status.sync.revisions == (.[0] | map(.targetRevision))'
+          for service in checkout inventory dev-observability opspilot-dashboard; do
+            kubectl -n opspilot-dev rollout status deployment/"$service" --timeout=90s
+          done
+          kubectl -n opspilot-dev get service opspilot-dashboard -o json |
+            jq -e '.spec.type == "ClusterIP" and .spec.selector.app == "opspilot-dashboard" and .spec.ports[0].port == 3000'
+          kubectl -n opspilot-dev get endpoints opspilot-dashboard -o json |
+            jq -e 'any(.subsets[]?; (.addresses | length) > 0 and .ports[0].port == 3000)'
+          for probe in inventory/healthz checkout/healthz checkout/checkout; do
+            kubectl --request-timeout=10s get --raw "/api/v1/namespaces/opspilot-dev/services/${probe%/*}/proxy/${probe#*/}" >/dev/null
+          done
+      - if: always()
+        run: echo "Dev health $GITHUB_SHA ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"

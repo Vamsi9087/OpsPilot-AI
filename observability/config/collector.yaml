@@ -1,0 +1,27 @@
+receivers:
+  otlp:
+    protocols:
+      http: {endpoint: "0.0.0.0:4318"}
+  filelog:
+    include_file_path: true
+    include:
+      - /var/log/pods/opspilot-dev_checkout-*/checkout/*.log
+      - /var/log/pods/opspilot-dev_inventory-*/inventory/*.log
+    operators:
+      - {type: container}
+      - {type: json_parser, parse_to: attributes, on_error: drop}
+      - {type: move, from: attributes.serviceName, to: 'resource["service.name"]'}
+connectors:
+  spanmetrics:
+    namespace: lab
+    histogram: {unit: ms}
+    metrics_flush_interval: 10s
+exporters:
+  otlphttp/tempo: {endpoint: "http://127.0.0.1:4319"}
+  otlphttp/loki: {endpoint: "http://127.0.0.1:3100/otlp"}
+  prometheus: {endpoint: "127.0.0.1:8889"}
+service:
+  pipelines:
+    traces: {receivers: [otlp], exporters: [spanmetrics, otlphttp/tempo]}
+    metrics: {receivers: [spanmetrics, otlp], exporters: [prometheus]}
+    logs: {receivers: [filelog, otlp], exporters: [otlphttp/loki]}

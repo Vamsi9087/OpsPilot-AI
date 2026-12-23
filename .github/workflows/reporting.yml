@@ -1,0 +1,93 @@
+name: Reporting image
+on:
+  workflow_dispatch:
+    inputs:
+      revision: {required: true, description: Reviewed full main SHA}
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && inputs.revision == github.sha
+    environment: reporting-build
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.save.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - env:
+          REPORT_BASE: ${{ vars.REPORT_BASE }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          [[ "$REPORT_BASE" =~ ^ghcr\.io/${GITHUB_REPOSITORY_OWNER,,}/opspilot-reporting-base@sha256:[a-f0-9]{64}$ ]]
+          docker build --pull --build-arg REPORT_BASE="$REPORT_BASE" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t reporting:ci -f reporting/K3s.Dockerfile reporting
+      - uses: aquasecurity/trivy-action@0.33.1
+        with:
+          scanners: vuln,secret
+          image-ref: reporting:ci
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - id: save
+        run: |
+          echo "image=$(docker image inspect --format '{{.Id}}' reporting:ci)" >> "$GITHUB_OUTPUT"
+          docker save -o reporting.tar reporting:ci
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-image-reporting
+          path: reporting.tar
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+  publish:
+    needs: build
+    environment: dev-publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      REPO: ${{ vars.ECR_REPOSITORY_URL }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: ci-image-reporting}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          ACCOUNT: ${{ vars.DEV_ACCOUNT }}
+          IMAGE: ${{ needs.build.outputs.image }}
+        run: |
+          set -euo pipefail
+          [[ "$ACCOUNT" =~ ^[0-9]{12}$ ]]
+          test "$REPO" = "$ACCOUNT.dkr.ecr.ap-south-1.amazonaws.com/opspilot-dev"
+          docker load -i reporting.tar
+          test "$(docker image inspect --format '{{.Id}}' reporting:ci)" = "$IMAGE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.PUBLISHER_ROLE }}
+          allowed-account-ids: ${{ vars.DEV_ACCOUNT }}
+          aws-region: ap-south-1
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: login
+      - env:
+          REGISTRY: ${{ steps.login.outputs.registry }}
+          IMAGE: ${{ needs.build.outputs.image }}
+        run: |
+          set -euo pipefail
+          test "$REPO" = "$REGISTRY/opspilot-dev"
+          ref="$REPO:reporting-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker tag "$IMAGE" "$ref"
+          docker push "$ref" | tee push.log
+          hash=$(awk '/ digest: sha256:/ {print $3}' push.log)
+          [[ "$hash" =~ ^sha256:[a-f0-9]{64}$ ]]
+          digest="$REPO@$hash"
+          docker image inspect --format '{{json .RepoDigests}}' "$ref" | jq -e --arg d "$digest" 'index($d) != null'
+          printf 'revision %s\nreporting %s %s\n' "$GITHUB_SHA" "$digest" "$IMAGE" | tee digests.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reporting-digests-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: digests.txt
+          if-no-files-found: error

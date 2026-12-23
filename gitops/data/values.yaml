@@ -1,0 +1,4 @@
+storageClass: local-path
+postgres: {image: postgres:16-alpine, size: 8Gi}
+redis: {image: redis:7.4-alpine, size: 2Gi}
+migration: {enabled: false, image: ""}

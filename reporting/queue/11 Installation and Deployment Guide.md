@@ -1,0 +1,1 @@
+Replace OWNER and ACCOUNT. Prepare K3s, opspilot-dev and ECR pulls. Migrate PostgreSQL, provision Redis and create dev-engine and dev-grafana secrets. Render the observability chart with helm template lab . -n opspilot-dev. Review policy and deployment manifests before promotion. Sources gitops/README.md, observability/README.md.

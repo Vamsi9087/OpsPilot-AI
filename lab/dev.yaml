@@ -1,0 +1,60 @@
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: Namespace
+    metadata: {name: opspilot-dev}
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata: &checkout {name: checkout, namespace: opspilot-dev}
+    spec:
+      selector: {matchLabels: &front {app: checkout}}
+      template:
+        metadata: {labels: *front}
+        spec:
+          automountServiceAccountToken: false
+          containers:
+            - name: checkout
+              securityContext: &locked
+                runAsNonRoot: true
+                runAsUser: 1000
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+                seccompProfile: {type: RuntimeDefault}
+              image: opspilot/checkout:dev
+              ports: [{containerPort: 8080}]
+              readinessProbe: &probe {httpGet: {path: /healthz, port: 8080}}
+              resources: &limits {limits: {cpu: 250m, memory: 192Mi}}
+              env:
+                - {name: INVENTORY_URL, value: "http://inventory:8080/inventory"}
+                - &otel {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-collector:4318"}
+                - &protocol {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf}
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata: &inventory {name: inventory, namespace: opspilot-dev}
+    spec:
+      selector: {matchLabels: &back {app: inventory}}
+      template:
+        metadata: {labels: *back}
+        spec:
+          automountServiceAccountToken: false
+          containers:
+            - name: inventory
+              securityContext: *locked
+              image: opspilot/inventory:dev
+              ports: [{containerPort: 8080}]
+              readinessProbe: *probe
+              resources: *limits
+              env:
+                - {name: LATENCY_MS, value: "0"}
+                - *otel
+                - *protocol
+  - apiVersion: v1
+    kind: Service
+    metadata: *checkout
+    spec: {selector: *front, ports: [{port: 8080}]}
+  - apiVersion: v1
+    kind: Service
+    metadata: *inventory
+    spec: {selector: *back, ports: [{port: 8080}]}

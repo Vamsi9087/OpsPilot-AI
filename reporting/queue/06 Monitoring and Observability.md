@@ -1,0 +1,1 @@
+Generate sustained checkout traffic. Inspect Grafana metrics and follow JSON log links into Tempo. Sparse requests can hide errors. Check traffic separately because missing traffic has no alert. Source observability/README.md.

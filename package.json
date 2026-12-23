@@ -1,0 +1,19 @@
+{
+  "name": "opspilot-ai",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "aws:cost": "python3 -B finops/cost.py",
+    "aws:status": "node ops/aws.js status",
+    "aws:start": "node ops/aws.js start",
+    "aws:stop": "node ops/aws.js stop",
+    "aws:health": "node ops/aws.js health",
+    "aws:dashboard": "node ops/aws.js dashboard",
+    "test:ops": "node ops/test.js",
+    "reports:sync": "python3 -Bu reporting/release.py",
+    "reports:worker": "python3 -Bu reporting/worker.py",
+    "demo": "bash local-run.sh --demo",
+    "test:browser": "bash local-test.sh",
+    "test:latency": "LAB_LATENCY=1 bash local-test.sh"
+  }
+}
