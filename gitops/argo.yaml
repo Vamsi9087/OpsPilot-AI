@@ -18,16 +18,16 @@ spec:
   revisionHistoryLimit: 5
   sources:
     - repoURL: &repo https://github.com/Vamsi9087/OpsPilot-AI.git
-      targetRevision: main
+      targetRevision: 8078f0de67f1e556cda8fd49e141890c63b090d6
       path: gitops/dev
       helm:
         parameters:
-          - {name: checkout, value: "ACCOUNT.dkr.ecr.ap-south-1.amazonaws.com/opspilot-dev@sha256:CHECKOUT"}
-          - {name: inventory, value: "ACCOUNT.dkr.ecr.ap-south-1.amazonaws.com/opspilot-dev@sha256:INVENTORY"}
-          - {name: dashboard, value: "ACCOUNT.dkr.ecr.ap-south-1.amazonaws.com/opspilot-dev@sha256:DASHBOARD"}
+          - {name: checkout, value: "748076390245.dkr.ecr.ap-south-1.amazonaws.com/opspilot-dev@sha256:d7250cbcf6a9d6239aabd5a94fcc13f05e85f646db9c27260d446440f73bd8f5"}
+          - {name: inventory, value: "748076390245.dkr.ecr.ap-south-1.amazonaws.com/opspilot-dev@sha256:5e58e05bb4944c93dd68422a9898205f3463bf07821536d9f0015308f7143f53"}
+          - {name: dashboard, value: "748076390245.dkr.ecr.ap-south-1.amazonaws.com/opspilot-dev@sha256:e9962b96324be82a84f7df6e5cdc77e19ec69a0f85eec3f99309d80c2c16de0e"}
     - repoURL: *repo
-      targetRevision: main
+      targetRevision: 8078f0de67f1e556cda8fd49e141890c63b090d6
       path: observability
       helm:
         parameters:
-          - {name: engineImage, value: "ACCOUNT.dkr.ecr.ap-south-1.amazonaws.com/opspilot-dev@sha256:ENGINE"}
+          - {name: engineImage, value: "748076390245.dkr.ecr.ap-south-1.amazonaws.com/opspilot-dev@sha256:6ec7acdabd1eab130ee1744cc81f87b051ea1840ffc5d0b09edd1fc9fb9729e6"}
