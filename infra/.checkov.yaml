@@ -21,3 +21,10 @@ skip-check:
   # EC2 public IP is required for outbound internet access without NAT Gateway.
   # No inbound rules exist on the security group.
   - CKV_AWS_130  # Subnet auto-assigns public IP (required, no NAT Gateway)
+  # Remaining demo-environment justified findings
+  - CKV_AWS_297  # EventBridge Scheduler CMK: not cost-justified for demo
+  - CKV_AWS_136  # ECR KMS encryption: AES256 is sufficient for demo
+  - CKV_AWS_158  # CloudWatch log group KMS: AES256 is sufficient for demo
+  - CKV_AWS_88   # EC2 public IP: required, no NAT Gateway (same as CKV_AWS_130)
+  - CKV_AWS_126  # EC2 detailed monitoring: costs extra, not needed for demo
+  - CKV2_AWS_12  # VPC flow logs disabled (cost decision for demo, duplicate entry)

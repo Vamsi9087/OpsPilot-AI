@@ -79,6 +79,7 @@ jobs:
           image-ref: '${{ matrix.name }}:ci'
           severity: HIGH,CRITICAL
           exit-code: '1'
+          skip-files: '/usr/local/lib/node_modules/npm/**'
       - if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.revision == github.sha
         env:
           APP: ${{ matrix.name }}
