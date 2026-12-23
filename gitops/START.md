@@ -2,7 +2,9 @@
 
 Use Actions → Start OpsPilot dev → Run workflow on main. Choose check for
 a read-only inventory or deploy for the release already approved in Git.
-The check reads cluster identity, Helm releases, workloads and the database marker.
+Check reads the cluster identity, workload lists and the named Argo Application.
+It needs no Secret reads or pod command access. An absent Application is reported.
+Deploy checks Helm releases and the database marker before making changes.
 Deploy also tests the engine image pull, prepares the data layer, syncs both
 Argo sources without pruning and checks the deployments and HTTP endpoints.
 The dashboard stays private. A green run does not test login or incident delivery.

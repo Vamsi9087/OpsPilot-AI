@@ -16,6 +16,12 @@ test "$(kubectl get ns kube-system -o jsonpath='{.metadata.uid}')" = "$UID_EXPEC
 sql() { k exec opspilot-postgres-0 -- psql -XAt -v ON_ERROR_STOP=1 -U postgres -d opspilot -c "$1"; }
 case "$1" in
 check)
+  k get deployments.apps,statefulsets.apps,jobs.batch
+  app=$(argo get applications.argoproj.io opspilot-dev --ignore-not-found -o name)
+  echo "Argo CD application: ${app:-absent}"
+  echo "Inventory only. Deployment permissions and database migrations were not tested."
+  ;;
+preflight)
   for tool in helm kubectl jq python3; do command -v "$tool"; done
   helm list -n "$ns" --all
   argo get applications.argoproj.io || echo "Argo CD needs inspection or installation"
