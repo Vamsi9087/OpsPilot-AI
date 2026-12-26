@@ -41,7 +41,7 @@ prepare)
     kubectl apply --server-side -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/install.yaml
   fi
   argo rollout status statefulset/argocd-application-controller --timeout=180s
-  if [[ -z $(kubectl get crd clusterpolicies.kyverno.io --ignore-not-found -o name) ]]; then
+  if [[ -z $(kubectl get crd validatingpolicies.policies.kyverno.io --ignore-not-found -o name) ]]; then
     helm install kyverno kyverno --repo https://kyverno.github.io/kyverno/ --version 3.10.0 \
       -n kyverno --create-namespace --wait --timeout 5m
   fi

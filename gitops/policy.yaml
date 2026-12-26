@@ -1,41 +1,40 @@
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata: {name: opspilot-dev-guardrails}
 spec:
-  validationFailureAction: Enforce
-  background: true
-  rules:
-    - name: isolate-pods
-      match: &pods
-        any:
-          - resources: {kinds: [Pod], namespaces: [opspilot-dev]}
-      validate:
-        message: Disable token mounting, privileged containers and host namespaces.
-        pattern:
-          spec:
-            automountServiceAccountToken: false
-            "=(hostNetwork)": false
-            "=(hostPID)": false
-            "=(hostIPC)": false
-            containers: &safe
-              - "=(securityContext)":
-                  "=(privileged)": false
-            "=(initContainers)": *safe
-            "=(ephemeralContainers)": *safe
-    - name: require-published-images
-      match: *pods
-      validate:
-        message: Use an immutable OpsPilot dev ECR digest.
-        foreach:
-          - list: "request.object.spec.[containers, initContainers, ephemeralContainers][]"
-            preconditions:
-              all:
-                - key: "{{ element.name }}"
-                  operator: AnyIn
-                  value: [checkout, inventory, engine, dashboard]
-            deny:
-              conditions:
-                all:
-                  - key: "{{ regex_match('^ACCOUNT[.]dkr[.]ecr[.]ap-south-1[.]amazonaws[.]com/opspilot-dev@sha256:[a-f0-9]{64}$', element.image) }}"
-                    operator: Equals
-                    value: false
+  validationActions: [Deny]
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: opspilot-dev
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  validations:
+    - message: Disable token mounting and host namespaces.
+      expression: >-
+        has(object.spec.automountServiceAccountToken) &&
+        !object.spec.automountServiceAccountToken &&
+        (!has(object.spec.hostNetwork) || !object.spec.hostNetwork) &&
+        (!has(object.spec.hostPID) || !object.spec.hostPID) &&
+        (!has(object.spec.hostIPC) || !object.spec.hostIPC)
+    - message: Disable privileged containers and use immutable OpsPilot dev ECR digests for app images.
+      expression: >-
+        object.spec.containers.all(c,
+          (!has(c.securityContext) || !has(c.securityContext.privileged) || !c.securityContext.privileged) &&
+          (!(c.name in ['checkout', 'inventory', 'engine', 'dashboard']) ||
+            (has(c.image) && c.image.matches('^ACCOUNT[.]dkr[.]ecr[.]ap-south-1[.]amazonaws[.]com/opspilot-dev@sha256:[a-f0-9]{64}$'))))
+    - message: Disable privileged initContainers and use immutable OpsPilot dev ECR digests for app images.
+      expression: >-
+        !has(object.spec.initContainers) || object.spec.initContainers.all(c,
+          (!has(c.securityContext) || !has(c.securityContext.privileged) || !c.securityContext.privileged) &&
+          (!(c.name in ['checkout', 'inventory', 'engine', 'dashboard']) ||
+            (has(c.image) && c.image.matches('^ACCOUNT[.]dkr[.]ecr[.]ap-south-1[.]amazonaws[.]com/opspilot-dev@sha256:[a-f0-9]{64}$'))))
+    - message: Disable privileged ephemeralContainers and use immutable OpsPilot dev ECR digests for app images.
+      expression: >-
+        !has(object.spec.ephemeralContainers) || object.spec.ephemeralContainers.all(c,
+          (!has(c.securityContext) || !has(c.securityContext.privileged) || !c.securityContext.privileged) &&
+          (!(c.name in ['checkout', 'inventory', 'engine', 'dashboard']) ||
+            (has(c.image) && c.image.matches('^ACCOUNT[.]dkr[.]ecr[.]ap-south-1[.]amazonaws[.]com/opspilot-dev@sha256:[a-f0-9]{64}$'))))
