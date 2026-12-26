@@ -23,7 +23,7 @@ run "offline" {
       jsondecode(aws_ssm_document.k3s.content).parameters.portNumber.allowedPattern == "^6443$" &&
       length(aws_iam_role.tunnel) == 2 &&
       alltrue([for env, role in aws_iam_role.tunnel :
-        jsondecode(role.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:example/dev:environment:${env}"
+        jsondecode(role.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:example@165000233/dev@1508360041:environment:${env}"
       ])
     )
     error_message = "Keep SSM limited to K3s and trust only the matching GitHub environment."
