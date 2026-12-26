@@ -29,7 +29,7 @@ resource "aws_iam_role" "tunnel" {
       Action    = "sts:AssumeRoleWithWebIdentity"
       Condition = { StringEquals = {
         "${local.issuer}:aud" = "sts.amazonaws.com"
-        "${local.issuer}:sub" = "repo:${var.github_repository}:environment:${each.key}"
+        "${local.issuer}:sub" = "repo:${replace(var.github_repository, "/", "@165000233/")}@1508360041:environment:${each.key}"
       } }
     }]
   })
