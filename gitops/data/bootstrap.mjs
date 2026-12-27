@@ -7,12 +7,16 @@ let connected = false
 let stage = 'password validation'
 try {
   const keys = [ADMIN, ENGINE, READER]
-  // ADMIN authenticates an existing database. Only new roles need our format.
+  // ADMIN authenticates an existing database.
   stage = 'missing ADMIN password'
   if (!ADMIN?.trim()) throw Error()
-  for (const [name, value] of Object.entries({ENGINE, READER})) {
-    stage = name + ' password format'
-    if (!value || !/^[A-Za-z0-9]{48}$/.test(value)) throw Error()
+  // PostgreSQL can interpret verifier strings as already encrypted passwords.
+  const invalid = Object.entries({ENGINE, READER}).filter(([, value]) =>
+    !value || value.length < 32 || /[^!-~]/.test(value) ||
+    /^(?:md5[0-9a-f]{32}$|SCRAM-SHA-256\$)/i.test(value))
+  if (invalid.length) {
+    stage = invalid.map(([name]) => name).join(' and ') + ' password format'
+    throw Error()
   }
   stage = 'duplicate passwords'
   if (new Set(keys).size !== 3) throw Error()
