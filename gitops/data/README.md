@@ -25,6 +25,9 @@ Restart Redis and affected clients after synchronizing credential changes.
 Bootstrap only a fresh dedicated instance after Postgres is ready. Keep clients stopped.
 Provision password keys as above in opspilot-engine-db (ops_engine) and
 opspilot-reader-db (ops_reader). Match ENGINE and READER below to those logins.
+Existing random role passwords may use 32 or more visible ASCII characters,
+including punctuation. Do not use spaces or PostgreSQL password verifiers.
+New passwords still use 48 random letters and digits.
 Disable parameter logging and protect server logs. Verify kube-system DNS uses
 k8s-app=kube-dns. Only the enabled Job needs app=opspilot-migrate.
 Preview offline with an approved engine digest in ENGINE_IMAGE from this directory.
