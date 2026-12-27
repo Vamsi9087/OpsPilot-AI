@@ -4,22 +4,33 @@ const db = new pg.Client({host:'opspilot-postgres', database:'opspilot',
   user:'postgres', password:ADMIN, port:5432, connectionTimeoutMillis:8000})
 const sql = text => db.query(text)
 let connected = false
+let stage = 'password validation'
 try {
   const keys = [ADMIN, ENGINE, READER]
-  if (new Set(keys).size !== 3 || keys.some(k => !k || !/^[A-Za-z0-9]{48}$/.test(k))) throw Error()
+  for (const [name, value] of Object.entries({ADMIN, ENGINE, READER})) {
+    stage = name + ' password format'
+    if (!value || !/^[A-Za-z0-9]{48}$/.test(value)) throw Error()
+  }
+  stage = 'duplicate passwords'
+  if (new Set(keys).size !== 3) throw Error()
+  stage = 'Postgres connection'
   await db.connect()
   connected = true
+  stage = 'transaction setup'
   await sql(`BEGIN;
     SET LOCAL search_path = public;
     SET LOCAL lock_timeout = '5s';
     SET LOCAL statement_timeout = '30s';
     SELECT pg_advisory_xact_lock(754321)`)
   if ((await sql("SELECT to_regclass('public.opspilot_bootstrap') AS marker")).rows[0].marker) {
+    stage = 'bootstrap version check'
     const {rows} = await sql('SELECT version FROM public.opspilot_bootstrap')
     if (rows.length !== 1 || rows[0].version !== 1) throw Error()
     console.log('v1 recorded, skipping schema and credential changes')
   } else {
+    stage = 'empty schema check'
     if ((await sql("SELECT 1 FROM pg_class WHERE relnamespace='public'::regnamespace UNION ALL SELECT 1 FROM pg_proc WHERE pronamespace='public'::regnamespace")).rowCount) throw Error()
+    stage = 'role creation'
     await sql(`REVOKE ALL ON DATABASE opspilot FROM PUBLIC;
       REVOKE ALL ON SCHEMA public FROM PUBLIC;
       CREATE ROLE ops_engine LOGIN;
@@ -30,6 +41,7 @@ try {
       EXECUTE format('ALTER ROLE ops_engine PASSWORD %L', current_setting('bootstrap.engine'));
       EXECUTE format('ALTER ROLE ops_reader PASSWORD %L', current_setting('bootstrap.reader'));
     END $$`)
+    stage = 'schema installation'
     await sql(Buffer.from(ENGINE_SQL,'base64').toString('utf8'))
     await sql(Buffer.from(RECOVERY_SQL,'base64').toString('utf8'))
     await sql(`REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
@@ -54,10 +66,11 @@ try {
       CREATE TABLE opspilot_bootstrap(version integer PRIMARY KEY);
       INSERT INTO opspilot_bootstrap VALUES (1)`)
   }
+  stage = 'commit'
   await sql('COMMIT')
 } catch (error) {
   if (connected) await sql('ROLLBACK').catch(() => {})
-  console.error('Bootstrap failed', error.code)
+  console.error('Bootstrap failed', stage, error.code ?? 'validation or client error')
   process.exitCode = 1
 } finally {
   await db.end()

@@ -60,7 +60,29 @@ prepare)
     python3 gitops/credentials.py fresh
     helm install opspilot gitops/data -n "$ns" --wait
   else
-    jq -e 'length==1 and .[0].status=="deployed" and .[0].chart=="data-0.1.0"' <<<"$release" >/dev/null
+    jq -e 'length==1 and .[0].chart=="data-0.1.0"' <<<"$release" >/dev/null || { echo "Unexpected data release"; exit 1; }
+    case $(jq -r '.[0].status' <<<"$release") in
+      deployed) ;;
+      failed)
+        echo "Checking failed migration before retry"
+        history=$(helm history opspilot -n "$ns" --max 2 -o json)
+        jq -e 'length==2 and all(.[]; .chart=="data-0.1.0") and
+          .[0].status=="deployed" and .[1].status=="failed" and
+          (.[1].description | contains("job is failed: opspilot-dev/opspilot-migrate-v1"))' <<<"$history" >/dev/null
+        k get job opspilot-migrate-v1 -o json | jq -e '
+          (.status.active // 0)==0 and any(.status.conditions[]; .type=="Failed" and .status=="True") and
+          .metadata.annotations["meta.helm.sh/release-name"]=="opspilot"' >/dev/null
+        previous=$(jq -r '.[0].revision' <<<"$history")
+        base=$(helm get values opspilot -n "$ns" --revision "$previous" -o json)
+        helm get values opspilot -n "$ns" -o json | jq -e --argjson base "$base" '
+          .migration.enabled==true and ($base.migration.enabled != true) and
+          del(.migration)==(($base // {}) | del(.migration))' >/dev/null
+        echo "Restoring data release before retry"
+        helm rollback opspilot "$previous" -n "$ns" --no-hooks --wait
+        k wait --for=delete job/opspilot-migrate-v1 --timeout=90s
+        ;;
+      *) echo "Data release is not ready"; exit 1 ;;
+    esac
   fi
   for store in postgres redis; do k rollout status "statefulset/opspilot-$store" --timeout=120s; done
   python3 gitops/credentials.py app
