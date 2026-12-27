@@ -17,7 +17,9 @@ Traffic is plaintext inside the cluster. Use a trusted private network.
 
 Provision separate Secrets opspilot-postgres and opspilot-redis outside Helm.
 Each needs key password with an independent random 48-character alphanumeric value.
-Postgres initializes its admin password only on first boot. Rotate in SQL too.
+Postgres initializes its admin password only on first boot. Keep the existing
+admin password even if its format differs. Postgres verifies it at login.
+If rotating it, update both SQL and the Secret.
 Restart Redis and affected clients after synchronizing credential changes.
 
 Bootstrap only a fresh dedicated instance after Postgres is ready. Keep clients stopped.
