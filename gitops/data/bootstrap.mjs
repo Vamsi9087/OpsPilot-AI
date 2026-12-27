@@ -7,7 +7,10 @@ let connected = false
 let stage = 'password validation'
 try {
   const keys = [ADMIN, ENGINE, READER]
-  for (const [name, value] of Object.entries({ADMIN, ENGINE, READER})) {
+  // ADMIN authenticates an existing database. Only new roles need our format.
+  stage = 'missing ADMIN password'
+  if (!ADMIN?.trim()) throw Error()
+  for (const [name, value] of Object.entries({ENGINE, READER})) {
     stage = name + ' password format'
     if (!value || !/^[A-Za-z0-9]{48}$/.test(value)) throw Error()
   }
